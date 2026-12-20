@@ -46,3 +46,26 @@ export function blobToBase64(blob: Blob): Promise<string> {
     r.readAsDataURL(blob);
   });
 }
+
+/** 待识别照片队列：拍照/相册多选后暂存，ItemForm 逐张消费（内存传 Blob，不走 sessionStorage，避免大图超配额） */
+let pendingQueue: Blob[] = [];
+let pendingTotal = 0;
+let pendingDone = 0;
+
+export function stashPendingPhotos(blobs: Blob[]) {
+  pendingQueue = blobs.slice();
+  pendingTotal = blobs.length;
+  pendingDone = 0;
+}
+/** 取出下一张；index/total 供表单页显示「第 i/n 张」 */
+export function takePendingPhoto(): { blob: Blob; index: number; total: number } | null {
+  const blob = pendingQueue.shift();
+  if (!blob) return null;
+  return { blob, index: ++pendingDone, total: pendingTotal };
+}
+/** 中途退出批量识别时丢弃未消费的队列 */
+export function clearPendingPhotos() {
+  pendingQueue = [];
+  pendingTotal = 0;
+  pendingDone = 0;
+}

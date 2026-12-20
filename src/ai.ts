@@ -21,6 +21,39 @@ function extractJson(text: string): any {
   return JSON.parse(t);
 }
 
+/** 拉取网关可用模型列表（OpenAI 兼容 GET /models） */
+export async function fetchModels(s: Pick<AiSettings, 'baseUrl' | 'apiKey'>): Promise<string[]> {
+  const url = s.baseUrl.replace(/\/+$/, '') + '/models';
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 15000);
+
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: s.apiKey ? { Authorization: `Bearer ${s.apiKey}` } : {},
+      signal: ctrl.signal,
+    });
+  } catch (e: any) {
+    throw new Error(e?.name === 'AbortError' ? i18n.t('ai.timeout') : i18n.t('ai.networkError', { msg: e?.message ?? e }));
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const body = await res.text();
+  if (!res.ok) {
+    let msg = `HTTP ${res.status}`;
+    try {
+      msg = JSON.parse(body)?.error?.message ?? msg;
+    } catch {
+      msg = body.slice(0, 200) || msg;
+    }
+    throw new Error(i18n.t('ai.failed', { msg }));
+  }
+  const data = JSON.parse(body)?.data;
+  if (!Array.isArray(data)) throw new Error(i18n.t('ai.badFormat'));
+  return data.map((m: any) => String(m?.id ?? '').trim()).filter(Boolean);
+}
+
 export async function recognizeItem(base64Jpeg: string, s: AiSettings): Promise<AiResult> {
   if (!s.apiKey) throw new Error(i18n.t('ai.noKey'));
   if (!s.model) throw new Error(i18n.t('ai.noModel'));

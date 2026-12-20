@@ -5,7 +5,7 @@ import { Capacitor } from '@capacitor/core';
 import { db, uid, saveItem, pathText, ensureCategoryPath, getItemImages } from '../db';
 import type { Item } from '../types';
 import { useNav, useToast, useDataVersion } from '../store';
-import { compressImage, makeThumb, blobToBase64 } from '../image';
+import { compressImage, makeThumb, blobToBase64, takePendingPhoto, clearPendingPhotos } from '../image';
 import { scheduleExpiry } from '../notify';
 import { recognizeItem } from '../ai';
 import { takeProduct } from '../barcode';
@@ -38,11 +38,21 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
   const [catLabel, setCatLabel] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [suggestPath, setSuggestPath] = useState('');
+  /** 批量识别进度：第 i / 共 n 张 */
+  const [batch, setBatch] = useState<{ index: number; total: number } | null>(null);
   const [addSheet, setAddSheet] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pickSource = useRef<'camera' | 'photos'>('photos');
   const aiRan = useRef(false);
   const photoUrls = useRef<string[]>([]);
+  /** 本挂载只从队列取一次（item 之后每次 setItem 都会重跑该 effect） */
+  const tookPending = useRef(false);
+
+  const freshDraft = (): Item => ({
+    id: uid(), name: '', categoryId: categoryId ?? '',
+    description: '', attributes: {}, quantity: 1, tags: [],
+    imageIds: [], createdAt: Date.now(), updatedAt: Date.now(),
+  });
 
   const trackUrl = (u: string) => {
     photoUrls.current.push(u);
@@ -62,26 +72,20 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
         );
         setCatLabel(await pathText(it.categoryId));
       } else {
-        setItem({
-          id: uid(), name: '', categoryId: categoryId ?? '',
-          description: '', attributes: {}, quantity: 1, tags: [],
-          imageIds: [], createdAt: Date.now(), updatedAt: Date.now(),
-        });
+        setItem(freshDraft());
         setCatLabel(await pathText(categoryId ?? ''));
       }
     })();
   }, [itemId, categoryId]);
 
-  // 浏览页传来的待识别照片
+  // 浏览页传来的待识别照片（批量队列逐张消费，本挂载只取第一张）
   useEffect(() => {
-    if (!item || itemId) return;
-    const pending = sessionStorage.getItem('wugui.pendingPhoto');
-    if (!pending) return;
-    sessionStorage.removeItem('wugui.pendingPhoto');
-    (async () => {
-      const blob = await (await fetch(pending)).blob();
-      await applyPhoto(blob, true);
-    })();
+    if (!item || itemId || tookPending.current) return;
+    tookPending.current = true;
+    const r = takePendingPhoto();
+    if (!r) return;
+    setBatch({ index: r.index, total: r.total });
+    applyPhoto(r.blob, true);
   }, [item]);
 
   // 扫码页识别到的商品条码 → 预填名称/品牌/类目
@@ -106,6 +110,8 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
   useEffect(
     () => () => {
       photoUrls.current.forEach((u) => URL.revokeObjectURL(u));
+      // 中途退出时丢弃剩余批量队列，避免残留照片出现在下次空白表单里
+      clearPendingPhotos();
     },
     []
   );
@@ -207,7 +213,22 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
       scheduleExpiry(next);
       bump();
       toast(t('form.saved'));
-      nav.pop();
+      // 批量队列还有下一张 → 原地重置为空白草稿继续识别；否则返回列表
+      const follow = itemId ? null : takePendingPhoto();
+      if (follow) {
+        photoUrls.current.forEach((u) => URL.revokeObjectURL(u));
+        photoUrls.current = [];
+        setPhotos([]);
+        aiRan.current = false;
+        setSuggestPath('');
+        setTagDraft('');
+        setBatch({ index: follow.index, total: follow.total });
+        setItem(freshDraft());
+        setSaving(false);
+        applyPhoto(follow.blob, true);
+      } else {
+        nav.pop();
+      }
     } catch (e: any) {
       toast(t('form.saveFailed', { msg: e?.message ?? e }));
       setSaving(false);
@@ -243,6 +264,7 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <TopBar title={itemId ? t('form.editTitle') : t('form.addTitle')} onBack={nav.pop}
+        sub={batch && batch.total > 1 ? t('form.batchProgress', { i: batch.index, n: batch.total }) : undefined}
         right={<button onClick={save} disabled={saving}
           className="px-4 py-1.5 mr-1 rounded-full bg-brand-600 text-white text-sm font-medium disabled:opacity-50">
           {saving ? t('common.saving') : t('common.save')}

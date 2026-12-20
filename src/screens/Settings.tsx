@@ -4,6 +4,7 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Capacitor } from '@capacitor/core';
 import { loadSettings, saveSettings, loadNotifySettings, saveNotifySettings, NOTIFY_DAY_OPTIONS } from '../settings';
+import { fetchModels } from '../ai';
 import { setLanguage, type Lang } from '../i18n';
 import { setTheme, currentTheme, type Theme } from '../theme';
 import { db, exportData, importData, exportCsv } from '../db';
@@ -11,7 +12,7 @@ import { rescheduleAllExpiries, cancelAllExpiries } from '../notify';
 import { useNav, useToast, useDataVersion } from '../store';
 import {
   TopBar, Field, inputCls, BottomNav, Confirm, IconSparkle, IconBox, IconClock,
-  Sheet, IconCheck, IconQr,
+  Sheet, IconCheck, IconQr, Spinner,
 } from '../ui';
 import { makeLabelSheet } from '../labelsheet';
 import { shareBlobFile } from '../sharefile';
@@ -32,6 +33,10 @@ export function SettingsScreen() {
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState(-1); // -1 = 空闲；0~1 进行中
   const [printOpen, setPrintOpen] = useState(false);
+  const [modelsOpen, setModelsOpen] = useState(false);
+  const [models, setModels] = useState<string[]>([]);
+  const [modelsFilter, setModelsFilter] = useState('');
+  const [fetchingModels, setFetchingModels] = useState(false);
   const [printCats, setPrintCats] = useState<{ cat: Category; path: string }[]>([]);
   const [printSel, setPrintSel] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -39,6 +44,24 @@ export function SettingsScreen() {
   const save = () => {
     saveSettings({ baseUrl: s.baseUrl.trim(), apiKey: s.apiKey.trim(), model: s.model.trim() });
     toast(t('settings.saved'));
+  };
+
+  /** 从网关拉模型列表，弹 Sheet 供点选 */
+  const fetchModelList = async () => {
+    const baseUrl = s.baseUrl.trim();
+    if (!baseUrl) { toast(t('settings.needBaseUrl')); return; }
+    setFetchingModels(true);
+    try {
+      const list = await fetchModels({ baseUrl, apiKey: s.apiKey.trim() });
+      if (!list.length) { toast(t('settings.modelsEmpty')); return; }
+      setModels(list);
+      setModelsFilter('');
+      setModelsOpen(true);
+    } catch (e: any) {
+      toast(e?.message ?? t('settings.modelsFail', { msg: e }));
+    } finally {
+      setFetchingModels(false);
+    }
   };
 
   const pickTheme = (th: Theme) => {
@@ -198,9 +221,17 @@ export function SettingsScreen() {
               onChange={(e) => setS({ ...s, apiKey: e.target.value })} />
           </Field>
           <Field label={t('settings.model')}>
-            <input className={inputCls} value={s.model}
-              placeholder={t('settings.modelPlaceholder')}
-              onChange={(e) => setS({ ...s, model: e.target.value })} />
+            <div className="flex gap-2">
+              <div className="flex-1 min-w-0">
+                <input className={inputCls} value={s.model}
+                  placeholder={t('settings.modelPlaceholder')}
+                  onChange={(e) => setS({ ...s, model: e.target.value })} />
+              </div>
+              <button onClick={fetchModelList} disabled={fetchingModels}
+                className="px-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-brand-600 text-sm font-medium shrink-0 disabled:opacity-40 flex items-center gap-1.5">
+                {fetchingModels && <Spinner className="w-4 h-4" />}{t('settings.fetchModels')}
+              </button>
+            </div>
           </Field>
           <button onClick={save}
             className="w-full py-3 rounded-xl bg-brand-600 text-white text-[15px] font-medium active:bg-brand-700">
@@ -269,6 +300,21 @@ export function SettingsScreen() {
           {t('settings.footer')}
         </p>
       </div>
+
+      {/* 网关模型选择 */}
+      <Sheet open={modelsOpen} onClose={() => setModelsOpen(false)} title={t('settings.modelsTitle')}>
+        <input className={`${inputCls} mb-2`} value={modelsFilter}
+          placeholder={t('settings.modelsFilter')} onChange={(e) => setModelsFilter(e.target.value)} />
+        <div className="max-h-72 overflow-y-auto space-y-1">
+          {models.filter((m) => m.toLowerCase().includes(modelsFilter.trim().toLowerCase())).map((m) => (
+            <button key={m} onClick={() => { setS({ ...s, model: m }); setModelsOpen(false); }}
+              className="w-full flex items-center gap-2 px-3 py-2.5 rounded-xl text-left active:bg-gray-50 dark:active:bg-gray-800">
+              <span className="flex-1 min-w-0 truncate text-sm text-gray-800 dark:text-gray-100">{m}</span>
+              {s.model === m && <IconCheck className="w-4 h-4 text-brand-600 shrink-0" />}
+            </button>
+          ))}
+        </div>
+      </Sheet>
 
       <Confirm open={importConfirm} title={t('settings.importTitle')}
         desc={t('settings.importDesc')} okText={t('settings.importOk')}

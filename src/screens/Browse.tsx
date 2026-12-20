@@ -10,7 +10,7 @@ import {
   sortItems, sortCats, loadSort, saveSort, attentionItems, type Attention, type ItemSort,
   thumbOf, expiryState,
 } from '../db';
-import { compressImage, makeThumb } from '../image';
+import { compressImage, makeThumb, stashPendingPhotos } from '../image';
 import { cancelExpiry, rescheduleForItems } from '../notify';
 import { qrPngDataUrl, categoryQrText } from '../qr';
 import type { Category, Item } from '../types';
@@ -162,19 +162,16 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
   const pickTarget = useRef<'item' | 'cover'>('item');
   const pickSource = useRef<'camera' | 'photos'>('photos');
 
-  /** web/PWA 兜底：文件选择 → dataURL 或 Blob，按目标分发 */
-  const onPickFile = async (f: File) => {
+  /** web/PWA 兜底：文件选择 → Blob，按目标分发（item 目标支持多选批量识别） */
+  const onPickFiles = async (files: File[]) => {
     try {
       if (pickTarget.current === 'item') {
-        const dataUrl = await new Promise<string>((res, rej) => {
-          const r = new FileReader();
-          r.onload = () => res(r.result as string);
-          r.onerror = rej;
-          r.readAsDataURL(f);
-        });
-        sessionStorage.setItem('wugui.pendingPhoto', dataUrl);
+        if (!files.length) return;
+        stashPendingPhotos(files);
         nav.push({ name: 'itemForm', categoryId });
       } else {
+        const f = files[0];
+        if (!f) return;
         const [blob, thumb] = await Promise.all([compressImage(f, 512), makeThumb(f, 256)]);
         await setCategoryImage(categoryId, blob, thumb);
         bump();
@@ -188,19 +185,33 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
   const pickPhoto = async (source: 'camera' | 'photos') => {
     try {
       if (Capacitor.isNativePlatform()) {
-        const photo = await Camera.getPhoto({
-          resultType: CameraResultType.Base64,
-          source: source === 'camera' ? CameraSource.Camera : CameraSource.Photos,
-          quality: 90,
-        });
-        if (!photo.base64String) return;
-        // 通过 sessionStorage 把临时照片交给表单页
-        sessionStorage.setItem('wugui.pendingPhoto', `data:image/${photo.format || 'jpeg'};base64,${photo.base64String}`);
+        if (source === 'photos') {
+          // 相册多选：逐张转 Blob 入队，表单页连续识别
+          const res = await Camera.pickImages({ quality: 90 });
+          if (!res.photos.length) return;
+          const blobs = await Promise.all(
+            res.photos.map(async (p) => (await fetch(Capacitor.convertFileSrc(p.webPath))).blob())
+          );
+          stashPendingPhotos(blobs);
+        } else {
+          const photo = await Camera.getPhoto({
+            resultType: CameraResultType.Base64,
+            source: CameraSource.Camera,
+            quality: 90,
+          });
+          if (!photo.base64String) return;
+          const bin = atob(photo.base64String);
+          const arr = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+          // 内存暂存临时照片，交给表单页
+          stashPendingPhotos([new Blob([arr], { type: `image/${photo.format || 'jpeg'}` })]);
+        }
         nav.push({ name: 'itemForm', categoryId });
       } else {
         pickTarget.current = 'item';
         pickSource.current = source;
         const el = fileRef.current!;
+        el.multiple = source === 'photos';
         if (source === 'camera') el.setAttribute('capture', 'environment');
         else el.removeAttribute('capture');
         el.click();
@@ -230,6 +241,7 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
       } else {
         pickTarget.current = 'cover';
         const el = fileRef.current!;
+        el.multiple = false;
         el.removeAttribute('capture');
         el.click();
       }
@@ -606,9 +618,9 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
 
       <input ref={fileRef} type="file" accept="image/*" className="hidden"
         onChange={(e) => {
-          const f = e.target.files?.[0];
+          const files = Array.from(e.target.files ?? []);
           e.target.value = '';
-          if (f) void onPickFile(f);
+          void onPickFiles(files);
         }} />
 
       <CategoryPicker open={batchMoveOpen} onClose={() => setBatchMoveOpen(false)}

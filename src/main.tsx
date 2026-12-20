@@ -5,6 +5,7 @@ import { StatusBar } from '@capacitor/status-bar';
 import App from './App';
 import './i18n';
 import { initTheme } from './theme';
+import { hydrateSettings } from './settings';
 import './index.css';
 
 initTheme();
@@ -19,8 +20,11 @@ if (Capacitor.isNativePlatform()) {
   });
 }
 
-createRoot(document.getElementById('root')!).render(
-  <React.StrictMode>
-    <App />
-  </React.StrictMode>
+// 先从 SharedPreferences 回填设置再渲染，保证任何页面读到的都是最新配置
+hydrateSettings().finally(() =>
+  createRoot(document.getElementById('root')!).render(
+    <React.StrictMode>
+      <App />
+    </React.StrictMode>
+  )
 );

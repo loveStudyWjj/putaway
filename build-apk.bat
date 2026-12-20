@@ -1,13 +1,13 @@
 @echo off
 rem 一键构建物归处 debug APK
-rem JDK/SDK 路径读取顺序：环境变量 > .env（JAVA_HOME / ANDROID_HOME）
+rem JDK/SDK 路径读取顺序：.env > 环境变量（JAVA_HOME / ANDROID_HOME）
 setlocal
 
 if exist ".env" (
   for /f "usebackq tokens=1,* delims==" %%A in (".env") do (
-    if /i "%%~A"=="JAVA_HOME" if not defined JAVA_HOME set "JAVA_HOME=%%~B"
-    if /i "%%~A"=="ANDROID_SDK_ROOT" if not defined ANDROID_HOME set "ANDROID_HOME=%%~B"
-    if /i "%%~A"=="ANDROID_HOME" if not defined ANDROID_HOME set "ANDROID_HOME=%%~B"
+    if /i "%%~A"=="JAVA_HOME" set "JAVA_HOME=%%~B"
+    if /i "%%~A"=="ANDROID_SDK_ROOT" set "ANDROID_HOME=%%~B"
+    if /i "%%~A"=="ANDROID_HOME" set "ANDROID_HOME=%%~B"
   )
 )
 
