@@ -18,6 +18,11 @@ const config: CapacitorConfig = {
       style: 'LIGHT',
       overlaysWebView: false,
     },
+    // Android 15 edge-to-edge 下 adjustResize 失效，插件消费 ime() insets 缩小 WebView
+    Keyboard: {
+      resize: 'native',
+      resizeOnFullScreen: true,
+    },
   },
 };
 

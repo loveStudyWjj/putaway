@@ -1,7 +1,7 @@
 import Dexie, { type Table } from 'dexie';
 import { pinyin } from 'pinyin-pro';
 import i18n from './i18n';
-import type { Category, Item, ImageRec, TrashEntry, LogEntry } from './types';
+import type { Category, Item, ImageRec, TrashEntry, LogEntry, ChatSession } from './types';
 
 /** 生成物品搜索串：名称+完整拼音(带空格/连写)+首字母+描述+标签+属性+借出人 */
 export function buildSearchText(it: Pick<Item, 'name' | 'description' | 'tags' | 'attributes' | 'lentTo' | 'barcode'>): string {
@@ -29,6 +29,7 @@ class AppDB extends Dexie {
   images!: Table<ImageRec, string>;
   trash!: Table<TrashEntry, string>;
   logs!: Table<LogEntry, number>;
+  chats!: Table<ChatSession, string>;
 
   constructor() {
     super('wugui');
@@ -81,6 +82,8 @@ class AppDB extends Dexie {
         it.searchText = buildSearchText(it);
       });
     });
+    // v6：AI 对话会话表
+    this.version(6).stores({ chats: 'id, updatedAt' });
   }
 }
 
@@ -199,19 +202,18 @@ export async function isDescendant(categoryId: string, ancestorId: string): Prom
   return false;
 }
 
-/** 目录名（含拼音）搜索 */
+/** 目录名（含拼音）搜索；多关键词 AND */
 export async function searchCategories(q: string): Promise<Category[]> {
-  const kw = q.trim().toLowerCase();
-  if (!kw) return [];
+  const kws = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!kws.length) return [];
   const all = await db.categories.toArray();
   return all.filter((c) => {
-    if (c.name.toLowerCase().includes(kw)) return true;
+    let hay = c.name.toLowerCase();
     try {
-      return pinyin(c.name, { toneType: 'none' }).replace(/\s+/g, '').includes(kw)
-        || pinyin(c.name, { pattern: 'first', toneType: 'none' }).replace(/\s+/g, '').includes(kw);
-    } catch {
-      return false;
-    }
+      hay += ' ' + pinyin(c.name, { toneType: 'none' }).replace(/\s+/g, '')
+        + ' ' + pinyin(c.name, { pattern: 'first', toneType: 'none' }).replace(/\s+/g, '');
+    } catch { /* 非中文字符忽略 */ }
+    return kws.every((kw) => hay.includes(kw));
   });
 }
 
@@ -398,12 +400,13 @@ export async function deleteCategoryCascade(categoryId: string): Promise<Deleted
 // ---------- 搜索 ----------
 
 export async function searchItems(q: string): Promise<Item[]> {
-  const kw = q.trim().toLowerCase();
-  if (!kw) return [];
+  // 多关键词 AND：每个词都必须命中（"红色 杯子" 也能找到"红色杯子"）
+  const kws = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!kws.length) return [];
   const all = await allItems();
   return all.filter((it) => {
     const hay = it.searchText ?? buildSearchText(it);
-    return hay.includes(kw);
+    return kws.every((kw) => hay.includes(kw));
   });
 }
 
@@ -445,10 +448,11 @@ function base64ToBlob(b64: string, type: string): Blob {
 
 /** 导出 JSON 备份；图片分批转 base64，onProgress 报告 0~1 进度 */
 export async function exportData(onProgress?: (p: number) => void): Promise<string> {
-  const [categories, items, images] = await Promise.all([
+  const [categories, items, images, chats] = await Promise.all([
     db.categories.toArray(),
     db.items.toArray(),
     db.images.toArray(),
+    db.chats.toArray(),
   ]);
   const imgs: any[] = [];
   const CHUNK = 12;
@@ -466,7 +470,7 @@ export async function exportData(onProgress?: (p: number) => void): Promise<stri
     onProgress?.(Math.min(1, (i + CHUNK) / Math.max(1, images.length)));
     await new Promise((r) => setTimeout(r)); // 让出主线程，避免大图库卡 UI
   }
-  return JSON.stringify({ version: 2, exportedAt: Date.now(), categories, items, images: imgs });
+  return JSON.stringify({ version: 3, exportedAt: Date.now(), categories, items, images: imgs, chats });
 }
 
 export async function importData(
@@ -498,11 +502,16 @@ export async function importData(
     onProgress?.(Math.min(1, (i + CHUNK) / Math.max(1, rawImgs.length)));
     await new Promise((r) => setTimeout(r));
   }
-  await db.transaction('rw', db.categories, db.items, db.images, db.trash, db.logs, async () => {
-    await Promise.all([db.categories.clear(), db.items.clear(), db.images.clear(), db.trash.clear(), db.logs.clear()]);
+  // v3 备份带 AI 会话；旧备份没有则随导入一并清空（避免残留会话引用已不存在的物品）
+  const chats: ChatSession[] = Array.isArray(data.chats)
+    ? data.chats.filter((c: any) => c && typeof c.id === 'string' && Array.isArray(c.msgs))
+    : [];
+  await db.transaction('rw', [db.categories, db.items, db.images, db.trash, db.logs, db.chats], async () => {
+    await Promise.all([db.categories.clear(), db.items.clear(), db.images.clear(), db.trash.clear(), db.logs.clear(), db.chats.clear()]);
     await db.categories.bulkAdd(data.categories);
     await db.items.bulkAdd(items);
     await db.images.bulkAdd(images);
+    if (chats.length) await db.chats.bulkAdd(chats);
   });
   invalidateItemsCache();
   return { cats: data.categories.length, items: data.items.length };
@@ -581,6 +590,25 @@ export async function log(action: string, text: string): Promise<void> {
 
 export function listLogs(limit = 100): Promise<LogEntry[]> {
   return db.logs.orderBy('ts').reverse().limit(limit).toArray();
+}
+
+// ---------- AI 会话 ----------
+
+export function listChats(): Promise<ChatSession[]> {
+  return db.chats.orderBy('updatedAt').reverse().toArray();
+}
+
+export function getChat(id: string): Promise<ChatSession | undefined> {
+  return db.chats.get(id);
+}
+
+export async function saveChat(s: ChatSession): Promise<void> {
+  s.updatedAt = Date.now();
+  await db.chats.put(s);
+}
+
+export function deleteChat(id: string): Promise<void> {
+  return db.chats.delete(id);
 }
 
 // ---------- 关注聚合（临期/已过期/借出） ----------

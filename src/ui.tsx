@@ -104,12 +104,12 @@ export function TopBar({ title, onBack, right, sub }: {
   );
 }
 
-export function IconBtn({ onClick, children, label }: {
-  onClick: () => void; children: React.ReactNode; label?: string;
+export function IconBtn({ onClick, children, label, disabled }: {
+  onClick: () => void; children: React.ReactNode; label?: string; disabled?: boolean;
 }) {
   return (
-    <button onClick={onClick} aria-label={label}
-      className="p-2 rounded-full active:bg-gray-100 dark:active:bg-gray-800 text-gray-600 dark:text-gray-300">
+    <button onClick={onClick} aria-label={label} disabled={disabled}
+      className="p-2 rounded-full active:bg-gray-100 dark:active:bg-gray-800 text-gray-600 dark:text-gray-300 disabled:opacity-40">
       {children}
     </button>
   );

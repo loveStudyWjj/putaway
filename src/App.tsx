@@ -8,20 +8,26 @@ import { ItemDetailScreen } from './screens/ItemDetail';
 import { SearchScreen } from './screens/Search';
 import { SettingsScreen } from './screens/Settings';
 import { QrScanScreen } from './screens/QrScan';
+import { BatchAddScreen } from './screens/BatchAdd';
+import { ChatScreen } from './screens/Chat';
 import { TrashScreen } from './screens/Trash';
 import { LogsScreen } from './screens/Logs';
 import { Onboarding } from './screens/Onboarding';
 
-function ScreenView({ s }: { s: Screen }) {
+function ScreenView({ s, active }: { s: Screen; active: boolean }) {
   switch (s.name) {
     case 'browse':
-      return <BrowseScreen key={s.categoryId} categoryId={s.categoryId} />;
+      return <BrowseScreen key={s.categoryId} categoryId={s.categoryId} active={active} />;
     case 'itemForm':
       return <ItemFormScreen key={s.itemId ?? `new-${s.categoryId}`} itemId={s.itemId} categoryId={s.categoryId} />;
+    case 'batchAdd':
+      return <BatchAddScreen key={`batch-${s.categoryId}`} categoryId={s.categoryId} />;
+    case 'chat':
+      return <ChatScreen />;
     case 'item':
-      return <ItemDetailScreen key={s.itemId} itemId={s.itemId} />;
+      return <ItemDetailScreen key={s.itemId} itemId={s.itemId} active={active} />;
     case 'search':
-      return <SearchScreen initialQuery={s.q} filter={s.filter} />;
+      return <SearchScreen initialQuery={s.q} filter={s.filter} active={active} />;
     case 'qrscan':
       return <QrScanScreen />;
     case 'settings':
@@ -40,7 +46,7 @@ function Router() {
     <>
       {stack.map((s, i) => (
         <div key={s._k ?? i} style={{ display: i === stack.length - 1 ? 'contents' : 'none' }}>
-          <ScreenView s={s} />
+          <ScreenView s={s} active={i === stack.length - 1} />
         </div>
       ))}
     </>

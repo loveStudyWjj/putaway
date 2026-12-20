@@ -54,8 +54,70 @@ export async function fetchModels(s: Pick<AiSettings, 'baseUrl' | 'apiKey'>): Pr
   return data.map((m: any) => String(m?.id ?? '').trim()).filter(Boolean);
 }
 
+/** 测试连接：发一张 8×8 测试图跑 chat/completions，一次验证 地址/密钥/模型/图片输入 */
+export async function testAiConnection(s: AiSettings): Promise<void> {
+  if (!s.baseUrl.trim()) throw new Error(i18n.t('settings.needBaseUrl'));
+  if (!s.model.trim()) throw new Error(i18n.t('ai.noModel'));
+  const url = s.baseUrl.replace(/\/+$/, '') + '/chat/completions';
+
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = 8;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, 8, 8);
+  const b64 = canvas.toDataURL('image/jpeg', 0.6).split(',')[1];
+
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 30000);
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        ...(s.apiKey ? { Authorization: `Bearer ${s.apiKey}` } : {}),
+      },
+      signal: ctrl.signal,
+      body: JSON.stringify({
+        model: s.model,
+        temperature: 0,
+        max_tokens: 32,
+        // 与 recognizeItem 保持一致：关思考模式，避免推理吃光 max_tokens 返回空
+        chat_template_kwargs: { enable_thinking: false },
+        messages: [
+          {
+            role: 'user',
+            content: [
+              { type: 'text', text: 'Reply with the single word: OK' },
+              { type: 'image_url', image_url: { url: `data:image/jpeg;base64,${b64}` } },
+            ],
+          },
+        ],
+      }),
+    });
+  } catch (e: any) {
+    throw new Error(e?.name === 'AbortError' ? i18n.t('ai.timeout') : i18n.t('ai.networkError', { msg: e?.message ?? e }));
+  } finally {
+    clearTimeout(timer);
+  }
+
+  const body = await res.text();
+  if (!res.ok) {
+    // 能拿到 HTTP 响应说明网关是通的，锅在 密钥/模型名/模型不支持图片——直接透出服务端报错
+    let msg = `HTTP ${res.status}`;
+    try {
+      msg = JSON.parse(body)?.error?.message ?? msg;
+    } catch {
+      msg = body.slice(0, 200) || msg;
+    }
+    throw new Error(msg);
+  }
+  const content = JSON.parse(body)?.choices?.[0]?.message?.content;
+  if (!content) throw new Error(i18n.t('ai.noContent'));
+}
+
 export async function recognizeItem(base64Jpeg: string, s: AiSettings): Promise<AiResult> {
-  if (!s.apiKey) throw new Error(i18n.t('ai.noKey'));
+  if (!s.baseUrl.trim()) throw new Error(i18n.t('settings.needBaseUrl'));
   if (!s.model) throw new Error(i18n.t('ai.noModel'));
 
   const url = s.baseUrl.replace(/\/+$/, '') + '/chat/completions';
@@ -68,7 +130,8 @@ export async function recognizeItem(base64Jpeg: string, s: AiSettings): Promise<
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${s.apiKey}`,
+        // apiKey 留空不发头：兼容免 key 的本地网关（与 fetchModels/testAiConnection 一致）
+        ...(s.apiKey ? { Authorization: `Bearer ${s.apiKey}` } : {}),
       },
       signal: ctrl.signal,
       body: JSON.stringify({

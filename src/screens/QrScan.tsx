@@ -38,17 +38,23 @@ export function QrScanScreen() {
         v.srcObject = stream;
         await v.play();
         setCamOk(true);
+        let lastDetect = 0;
         const tick = () => {
           if (doneRef.current || stopped) return;
-          if (modeRef.current === 'qr') {
-            const text = decodeQrFromVideo(v, canvasRef.current!);
-            if (text) { haptic('success'); handleText(text); return; }
-          } else if (!detectBusy) {
-            detectBusy = true;
-            void detectBarcodeFromVideo(v).then((code) => {
-              detectBusy = false;
-              if (code && !doneRef.current && !stopped) handleBarcode(code);
-            });
+          // 解码是主线程 CPU 活：节流到 ~250ms/次，防 60fps 全速跑发热掉帧
+          const now = performance.now();
+          if (now - lastDetect >= 250) {
+            lastDetect = now;
+            if (modeRef.current === 'qr') {
+              const text = decodeQrFromVideo(v, canvasRef.current!);
+              if (text) { haptic('success'); handleText(text); return; }
+            } else if (!detectBusy) {
+              detectBusy = true;
+              void detectBarcodeFromVideo(v).then((code) => {
+                detectBusy = false;
+                if (code && !doneRef.current && !stopped) handleBarcode(code);
+              });
+            }
           }
           raf = requestAnimationFrame(tick);
         };

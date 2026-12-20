@@ -38,8 +38,6 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
   const [catLabel, setCatLabel] = useState('');
   const [pickerOpen, setPickerOpen] = useState(false);
   const [suggestPath, setSuggestPath] = useState('');
-  /** 批量识别进度：第 i / 共 n 张 */
-  const [batch, setBatch] = useState<{ index: number; total: number } | null>(null);
   const [addSheet, setAddSheet] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const pickSource = useRef<'camera' | 'photos'>('photos');
@@ -78,14 +76,13 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
     })();
   }, [itemId, categoryId]);
 
-  // 浏览页传来的待识别照片（批量队列逐张消费，本挂载只取第一张）
+  // 浏览页传来的待识别照片（本挂载只取一次）
   useEffect(() => {
     if (!item || itemId || tookPending.current) return;
     tookPending.current = true;
-    const r = takePendingPhoto();
-    if (!r) return;
-    setBatch({ index: r.index, total: r.total });
-    applyPhoto(r.blob, true);
+    const pending = takePendingPhoto();
+    if (!pending) return;
+    applyPhoto(pending, true);
   }, [item]);
 
   // 扫码页识别到的商品条码 → 预填名称/品牌/类目
@@ -213,22 +210,7 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
       scheduleExpiry(next);
       bump();
       toast(t('form.saved'));
-      // 批量队列还有下一张 → 原地重置为空白草稿继续识别；否则返回列表
-      const follow = itemId ? null : takePendingPhoto();
-      if (follow) {
-        photoUrls.current.forEach((u) => URL.revokeObjectURL(u));
-        photoUrls.current = [];
-        setPhotos([]);
-        aiRan.current = false;
-        setSuggestPath('');
-        setTagDraft('');
-        setBatch({ index: follow.index, total: follow.total });
-        setItem(freshDraft());
-        setSaving(false);
-        applyPhoto(follow.blob, true);
-      } else {
-        nav.pop();
-      }
+      nav.pop();
     } catch (e: any) {
       toast(t('form.saveFailed', { msg: e?.message ?? e }));
       setSaving(false);
@@ -246,8 +228,14 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
     });
   const renameAttr = (oldK: string, newK: string, v: string) =>
     setItem((it) => {
-      if (!it || !newK.trim() || newK === oldK) return it;
-      const entries = Object.entries(it.attributes).map(([k, val]) => (k === oldK ? [newK.trim(), v] : [k, val]));
+      const k2 = newK.trim();
+      if (!it || !k2 || k2 === oldK) return it;
+      // 目标名已存在时拒绝改名：数组里出重复键，Object.fromEntries 会静默吞掉一条
+      if (Object.prototype.hasOwnProperty.call(it.attributes, k2)) {
+        toast(t('form.attrExists'));
+        return it;
+      }
+      const entries = Object.entries(it.attributes).map(([k, val]) => (k === oldK ? [k2, v] : [k, val]));
       return { ...it, attributes: Object.fromEntries(entries) };
     });
 
@@ -264,7 +252,6 @@ export function ItemFormScreen({ itemId, categoryId }: { itemId?: string; catego
   return (
     <div className="min-h-screen bg-white dark:bg-gray-950 pb-[calc(2rem+env(safe-area-inset-bottom))]">
       <TopBar title={itemId ? t('form.editTitle') : t('form.addTitle')} onBack={nav.pop}
-        sub={batch && batch.total > 1 ? t('form.batchProgress', { i: batch.index, n: batch.total }) : undefined}
         right={<button onClick={save} disabled={saving}
           className="px-4 py-1.5 mr-1 rounded-full bg-brand-600 text-white text-sm font-medium disabled:opacity-50">
           {saving ? t('common.saving') : t('common.save')}

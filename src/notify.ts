@@ -1,19 +1,70 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
+import { Preferences } from '@capacitor/preferences';
 import i18n from './i18n';
 import { loadNotifySettings, NOTIFY_DAY_OPTIONS } from './settings';
 import { db } from './db';
 import type { Item } from './types';
 
-/** item.id + 提前槽位 → 稳定的 32 位通知 id（每物品最多 4 条：30d/7d/1d/当天） */
-function notifId(itemId: string, slot: number): number {
+/**
+ * 通知 id 分配：itemId → baseId 持久映射（SharedPreferences，WebView 存储清了也不丢），
+ * id = base*4 + 槽位（每物品最多 4 条：30d/7d/1d/当天）。
+ * 旧版曾用 32 位哈希——不同物品可能碰撞互相覆盖，故改为显式分配；
+ * 取消路径仍附带 legacy 哈希 id，把老版本已排的遗留通知清干净。
+ */
+const NID_KEY = 'wugui.notifIds';
+const BASE_MAX = 500_000_000; // base*4+4 < 2^31
+let idMap: Record<string, number> | null = null;
+let nextBase = 1;
+
+async function loadIds(): Promise<void> {
+  if (idMap) return;
+  try {
+    const { value } = await Preferences.get({ key: NID_KEY });
+    const j = value ? JSON.parse(value) : null;
+    idMap = j?.map && typeof j.map === 'object' ? j.map : {};
+    nextBase = Number.isFinite(j?.next) ? j.next : 1;
+  } catch {
+    idMap = {};
+    nextBase = 1;
+  }
+}
+
+async function allocBase(itemId: string): Promise<number> {
+  await loadIds();
+  let base = idMap![itemId];
+  if (base == null) {
+    base = idMap![itemId] = nextBase;
+    nextBase = nextBase >= BASE_MAX ? 1 : nextBase + 1;
+    void Preferences.set({ key: NID_KEY, value: JSON.stringify({ next: nextBase, map: idMap }) }).catch(() => {});
+  }
+  return base;
+}
+
+const slotIds = (base: number) => NOTIFY_DAY_OPTIONS.map((_, i) => ({ id: base * 4 + i + 1 }));
+
+/** 旧哈希算法（≤v1.5 已排通知的 id） */
+function legacyNotifId(itemId: string, slot: number): number {
   let h = 0;
   for (let i = 0; i < itemId.length; i++) h = (h * 31 + itemId.charCodeAt(i)) | 0;
   return (Math.abs(h) % 500000000) * 4 + slot + 1;
 }
+const legacyIds = (itemId: string) =>
+  NOTIFY_DAY_OPTIONS.map((_, i) => ({ id: legacyNotifId(itemId, i) }));
 
-const allIds = (itemId: string) =>
-  NOTIFY_DAY_OPTIONS.map((_, i) => ({ id: notifId(itemId, i) }));
+/** 取消用：该物品所有可能的通知 id（新分配 id + legacy 哈希 id） */
+async function allIds(itemId: string): Promise<{ id: number }[]> {
+  await loadIds();
+  const base = idMap![itemId];
+  return [...(base == null ? [] : slotIds(base)), ...legacyIds(itemId)];
+}
+
+/** 清空全部数据时：重置通知 id 映射（遗留物品 id 的映射一并丢弃） */
+export async function resetNotifIds(): Promise<void> {
+  idMap = {};
+  nextBase = 1;
+  await Preferences.remove({ key: NID_KEY }).catch(() => {});
+}
 
 async function ensurePermission(): Promise<boolean> {
   const cur = await LocalNotifications.checkPermissions();
@@ -26,12 +77,13 @@ async function ensurePermission(): Promise<boolean> {
 export async function scheduleExpiry(item: Item): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    await LocalNotifications.cancel({ notifications: allIds(item.id) });
+    await LocalNotifications.cancel({ notifications: await allIds(item.id) });
     if (!item.expiryDate) return;
     const { time, days } = loadNotifySettings();
     if (!days.length) return;
     const now = Date.now();
-    const list = NOTIFY_DAY_OPTIONS.map((d, i) => ({ d, id: notifId(item.id, i) }))
+    const base = await allocBase(item.id);
+    const list = NOTIFY_DAY_OPTIONS.map((d, i) => ({ d, id: base * 4 + i + 1 }))
       .filter(({ d }) => days.includes(d))
       .map(({ d, id }) => {
         const at = new Date(`${item.expiryDate}T${time}:00`);
@@ -60,7 +112,7 @@ export async function scheduleExpiry(item: Item): Promise<void> {
 export async function cancelExpiry(itemId: string): Promise<void> {
   if (!Capacitor.isNativePlatform()) return;
   try {
-    await LocalNotifications.cancel({ notifications: allIds(itemId) });
+    await LocalNotifications.cancel({ notifications: await allIds(itemId) });
   } catch { /* ignore */ }
 }
 

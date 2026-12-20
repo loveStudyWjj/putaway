@@ -4,11 +4,11 @@ import { Filesystem, Directory, Encoding } from '@capacitor/filesystem';
 import { Share } from '@capacitor/share';
 import { Capacitor } from '@capacitor/core';
 import { loadSettings, saveSettings, loadNotifySettings, saveNotifySettings, NOTIFY_DAY_OPTIONS } from '../settings';
-import { fetchModels } from '../ai';
+import { fetchModels, testAiConnection } from '../ai';
 import { setLanguage, type Lang } from '../i18n';
 import { setTheme, currentTheme, type Theme } from '../theme';
 import { db, exportData, importData, exportCsv } from '../db';
-import { rescheduleAllExpiries, cancelAllExpiries } from '../notify';
+import { rescheduleAllExpiries, cancelAllExpiries, resetNotifIds } from '../notify';
 import { useNav, useToast, useDataVersion } from '../store';
 import {
   TopBar, Field, inputCls, BottomNav, Confirm, IconSparkle, IconBox, IconClock,
@@ -37,6 +37,8 @@ export function SettingsScreen() {
   const [models, setModels] = useState<string[]>([]);
   const [modelsFilter, setModelsFilter] = useState('');
   const [fetchingModels, setFetchingModels] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
   const [printCats, setPrintCats] = useState<{ cat: Category; path: string }[]>([]);
   const [printSel, setPrintSel] = useState<Set<string>>(new Set());
   const fileRef = useRef<HTMLInputElement>(null);
@@ -64,15 +66,33 @@ export function SettingsScreen() {
     }
   };
 
+  /** 测试连接：真实调一次 chat/completions（带测试图） */
+  const testConnection = async () => {
+    setTesting(true);
+    setTestResult(null);
+    try {
+      await testAiConnection({ baseUrl: s.baseUrl.trim(), apiKey: s.apiKey.trim(), model: s.model.trim() });
+      setTestResult({ ok: true, msg: t('settings.testOk') });
+    } catch (e: any) {
+      setTestResult({ ok: false, msg: e?.message ?? String(e) });
+    } finally {
+      setTesting(false);
+    }
+  };
+
   const pickTheme = (th: Theme) => {
     setThemeState(th);
     setTheme(th);
   };
 
+  const reschedTimer = useRef<ReturnType<typeof setTimeout>>();
+
   const updateNotify = (next: typeof ns) => {
     setNs(next);
     saveNotifySettings(next);
-    rescheduleAllExpiries();
+    // 拖动时间/切换提前量会连续触发，防抖后再全量重排（N 物品 × 取消+重排是串行 IO）
+    clearTimeout(reschedTimer.current);
+    reschedTimer.current = setTimeout(() => void rescheduleAllExpiries(), 400);
   };
 
   const toggleNotifyDay = (d: number) => {
@@ -233,13 +253,30 @@ export function SettingsScreen() {
               </button>
             </div>
           </Field>
-          <button onClick={save}
-            className="w-full py-3 rounded-xl bg-brand-600 text-white text-[15px] font-medium active:bg-brand-700">
-            {t('settings.save')}
-          </button>
+          <div className="flex gap-2">
+            <button onClick={testConnection} disabled={testing}
+              className="flex-1 py-3 rounded-xl bg-gray-100 dark:bg-gray-800 text-gray-700 dark:text-gray-200 text-[15px] font-medium active:bg-gray-200 disabled:opacity-50 flex items-center justify-center gap-1.5">
+              {testing && <Spinner className="w-4 h-4" />}
+              {testing ? t('settings.testing') : t('settings.test')}
+            </button>
+            <button onClick={save}
+              className="flex-1 py-3 rounded-xl bg-brand-600 text-white text-[15px] font-medium active:bg-brand-700">
+              {t('settings.save')}
+            </button>
+          </div>
+          {testResult && (
+            <p className={`text-xs mt-3 leading-relaxed ${testResult.ok ? 'text-brand-600' : 'text-red-500'}`}>
+              {testResult.ok ? `✓ ${testResult.msg}` : `✗ ${t('settings.testFail', { msg: testResult.msg })}`}
+            </p>
+          )}
           <p className="text-xs text-gray-400 mt-3 leading-relaxed">
             {t('settings.aiNote')}
           </p>
+          {s.baseUrl.trim().toLowerCase().startsWith('http://') && (
+            <p className="text-xs text-amber-500 mt-1.5 leading-relaxed">
+              {t('settings.aiHttpHint')}
+            </p>
+          )}
         </div>
 
         <div className="bg-white dark:bg-gray-900 rounded-2xl p-4 shadow-sm mt-4">
@@ -324,7 +361,8 @@ export function SettingsScreen() {
         onCancel={() => setClearConfirm(false)}
         onOk={async () => {
           await cancelAllExpiries();
-          await Promise.all([db.categories.clear(), db.items.clear(), db.images.clear(), db.trash.clear(), db.logs.clear()]);
+          await resetNotifIds();
+          await Promise.all([db.categories.clear(), db.items.clear(), db.images.clear(), db.trash.clear(), db.logs.clear(), db.chats.clear()]);
           invalidateItemsCache();
           bump();
           toast(t('settings.cleared'));

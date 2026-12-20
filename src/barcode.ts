@@ -70,14 +70,13 @@ export async function lookupProduct(barcode: string): Promise<ProductInfo> {
   }
 }
 
-/** 暂存识别结果，ItemForm 打开时消费（跨页面传参） */
-const KEY = 'wugui.pendingProduct';
+/** 暂存识别结果，ItemForm 打开时消费（跨页面传参；内存变量，与待识别照片队列同一模式） */
+let pending: ProductInfo | null = null;
 export function stashProduct(p: ProductInfo) {
-  sessionStorage.setItem(KEY, JSON.stringify(p));
+  pending = p;
 }
 export function takeProduct(): ProductInfo | null {
-  const s = sessionStorage.getItem(KEY);
-  if (!s) return null;
-  sessionStorage.removeItem(KEY);
-  try { return JSON.parse(s); } catch { return null; }
+  const p = pending;
+  pending = null;
+  return p;
 }

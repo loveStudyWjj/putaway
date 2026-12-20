@@ -10,7 +10,7 @@ import { PullToRefresh } from '../pullrefresh';
 // 模块级记忆上次搜索词：从底部导航重新进搜索页时恢复
 let lastQuery = '';
 
-export function SearchScreen({ initialQuery, filter }: { initialQuery?: string; filter?: 'expired' | 'soon' | 'lent' }) {
+export function SearchScreen({ initialQuery, filter, active }: { initialQuery?: string; filter?: 'expired' | 'soon' | 'lent'; active?: boolean }) {
   const nav = useNav();
   const { t } = useTranslation();
   const [q, setQ] = useState(initialQuery ?? lastQuery);
@@ -21,8 +21,12 @@ export function SearchScreen({ initialQuery, filter }: { initialQuery?: string; 
   const [searched, setSearched] = useState(false);
   const [reload, setReload] = useState(0);
   const timer = useRef<ReturnType<typeof setTimeout>>();
+  // 查询序列号：异步完成后只采纳最后一次的结果（快速输入时旧结果不得覆盖新结果）
+  const seq = useRef(0);
 
   useEffect(() => {
+    if (active === false) return; // keep-alive 隐藏页不查库，重新可见时 effect 重跑再拉
+    const my = ++seq.current;
     clearTimeout(timer.current);
     timer.current = setTimeout(async () => {
       lastQuery = q;
@@ -38,6 +42,7 @@ export function SearchScreen({ initialQuery, filter }: { initialQuery?: string; 
         list = a[filter!];
         cats = [];
       }
+      if (my !== seq.current) return;
       setResults(list);
       setCatResults(cats);
       setSearched(true);
@@ -47,6 +52,7 @@ export function SearchScreen({ initialQuery, filter }: { initialQuery?: string; 
       for (const c of cats) p[c.id] = pathTextFromMap(map, c.parentId);
       setPaths(p);
       const recs = await db.images.bulkGet(list.map((i) => i.imageIds[0]).filter(Boolean));
+      if (my !== seq.current) return;
       const urls: Record<string, string> = {};
       for (const it of list) {
         const rec = recs.find((r) => r?.id === it.imageIds[0]);
@@ -58,7 +64,7 @@ export function SearchScreen({ initialQuery, filter }: { initialQuery?: string; 
         return urls;
       });
     }, 250);
-  }, [q, filter, reload]);
+  }, [q, filter, reload, active]);
 
   useEffect(() => () => {
     Object.values(imgUrls).forEach((u) => URL.revokeObjectURL(u));

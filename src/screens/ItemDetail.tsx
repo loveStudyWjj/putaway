@@ -13,7 +13,7 @@ import {
 import { makeShareCard } from '../sharecard';
 import { shareBlobFile } from '../sharefile';
 
-export function ItemDetailScreen({ itemId }: { itemId: string }) {
+export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: boolean }) {
   const nav = useNav();
   const { toast } = useToast();
   const { v, bump } = useDataVersion();
@@ -29,6 +29,7 @@ export function ItemDetailScreen({ itemId }: { itemId: string }) {
   const locale = i18n.language === 'zh' ? 'zh-CN' : 'en-US';
 
   useEffect(() => {
+    if (active === false) return; // keep-alive 隐藏页不查库，重新可见时再拉
     (async () => {
       const it = await db.items.get(itemId);
       if (!it) { toast(t('detail.itemNotFound')); nav.pop(); return; }
@@ -41,7 +42,7 @@ export function ItemDetailScreen({ itemId }: { itemId: string }) {
       });
       setCurImg(0);
     })();
-  }, [itemId, v]);
+  }, [itemId, v, active]);
 
   useEffect(() => () => {
     imgUrls.forEach((u) => URL.revokeObjectURL(u));

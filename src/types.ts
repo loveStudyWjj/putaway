@@ -59,6 +59,23 @@ export interface LogEntry {
   text: string;
 }
 
+/** AI 会话：保存 OpenAI 格式的消息历史（含 tool 消息），标题取首条用户消息 */
+export interface ChatMsgRec {
+  role: 'system' | 'user' | 'assistant' | 'tool';
+  content?: string | null;
+  tool_calls?: unknown[];
+  tool_call_id?: string;
+}
+
+export interface ChatSession {
+  id: string;
+  /** 首条用户消息截取 */
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  msgs: ChatMsgRec[];
+}
+
 export interface AiResult {
   name: string;
   /** 建议分类路径，如 "厨房/调料" */

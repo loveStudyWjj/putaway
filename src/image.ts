@@ -47,25 +47,22 @@ export function blobToBase64(blob: Blob): Promise<string> {
   });
 }
 
-/** 待识别照片队列：拍照/相册多选后暂存，ItemForm 逐张消费（内存传 Blob，不走 sessionStorage，避免大图超配额） */
+/** 待识别照片队列：拍照/相册多选后暂存，ItemForm/BatchAdd 消费（内存传 Blob，不走 sessionStorage，避免大图超配额） */
 let pendingQueue: Blob[] = [];
-let pendingTotal = 0;
-let pendingDone = 0;
 
 export function stashPendingPhotos(blobs: Blob[]) {
   pendingQueue = blobs.slice();
-  pendingTotal = blobs.length;
-  pendingDone = 0;
 }
-/** 取出下一张；index/total 供表单页显示「第 i/n 张」 */
-export function takePendingPhoto(): { blob: Blob; index: number; total: number } | null {
-  const blob = pendingQueue.shift();
-  if (!blob) return null;
-  return { blob, index: ++pendingDone, total: pendingTotal };
+export function takePendingPhoto(): Blob | null {
+  return pendingQueue.shift() ?? null;
 }
-/** 中途退出批量识别时丢弃未消费的队列 */
+/** 批量识别页：一次取空整个队列 */
+export function takePendingPhotos(): Blob[] {
+  const out = pendingQueue;
+  pendingQueue = [];
+  return out;
+}
+/** 中途退出时丢弃未消费的队列 */
 export function clearPendingPhotos() {
   pendingQueue = [];
-  pendingTotal = 0;
-  pendingDone = 0;
 }

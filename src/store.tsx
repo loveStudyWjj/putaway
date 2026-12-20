@@ -7,6 +7,8 @@ import { pushWidgetStats } from './widget';
 export type Screen =
   | { name: 'browse'; categoryId: string }
   | { name: 'itemForm'; itemId?: string; categoryId?: string; autoCapture?: boolean }
+  | { name: 'batchAdd'; categoryId?: string }
+  | { name: 'chat' }
   | { name: 'item'; itemId: string }
   | { name: 'search'; q?: string; filter?: 'expired' | 'soon' | 'lent' }
   | { name: 'qrscan' }

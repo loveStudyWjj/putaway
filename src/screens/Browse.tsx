@@ -20,11 +20,11 @@ import { setHeroEl } from '../viewnav';
 import { haptic } from '../haptics';
 import {
   TopBar, IconBtn, IconPlus, IconDots, IconFolder, IconBox, IconCamera, IconQr, IconCheck, IconRefresh,
-  Sheet, SheetBtn, Confirm, Empty, BottomNav, IconEdit, IconTrash, IconMove, IconImage, IconClose, IconUser, inputCls,
+  Sheet, SheetBtn, Confirm, Empty, BottomNav, IconEdit, IconTrash, IconMove, IconImage, IconClose, IconUser, IconSparkle, inputCls,
 } from '../ui';
 import { CategoryPicker } from '../CategoryPicker';
 
-export function BrowseScreen({ categoryId }: { categoryId: string }) {
+export function BrowseScreen({ categoryId, active }: { categoryId: string; active?: boolean }) {
   const nav = useNav();
   const { toast } = useToast();
   const { v, bump } = useDataVersion();
@@ -61,6 +61,7 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
   const locale = i18n.language === 'zh' ? 'zh-CN' : 'en-US';
 
   useEffect(() => {
+    if (active === false) return; // keep-alive 隐藏页不查库：数据变更只刷栈顶，本页重新可见时再拉
     let live = true;
     (async () => {
       const [p, c, it] = await Promise.all([
@@ -115,7 +116,7 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
     return () => {
       live = false;
     };
-  }, [categoryId, v]);
+  }, [categoryId, v, active]);
 
   useEffect(() => {
     return () => {
@@ -168,7 +169,7 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
       if (pickTarget.current === 'item') {
         if (!files.length) return;
         stashPendingPhotos(files);
-        nav.push({ name: 'itemForm', categoryId });
+        nav.push({ name: files.length > 1 ? 'batchAdd' : 'itemForm', categoryId });
       } else {
         const f = files[0];
         if (!f) return;
@@ -186,13 +187,14 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
     try {
       if (Capacitor.isNativePlatform()) {
         if (source === 'photos') {
-          // 相册多选：逐张转 Blob 入队，表单页连续识别
+          // 相册多选：转 Blob 入队，多张走批量识别页
           const res = await Camera.pickImages({ quality: 90 });
           if (!res.photos.length) return;
           const blobs = await Promise.all(
             res.photos.map(async (p) => (await fetch(Capacitor.convertFileSrc(p.webPath))).blob())
           );
           stashPendingPhotos(blobs);
+          nav.push({ name: blobs.length > 1 ? 'batchAdd' : 'itemForm', categoryId });
         } else {
           const photo = await Camera.getPhoto({
             resultType: CameraResultType.Base64,
@@ -205,8 +207,8 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
           for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
           // 内存暂存临时照片，交给表单页
           stashPendingPhotos([new Blob([arr], { type: `image/${photo.format || 'jpeg'}` })]);
+          nav.push({ name: 'itemForm', categoryId });
         }
-        nav.push({ name: 'itemForm', categoryId });
       } else {
         pickTarget.current = 'item';
         pickSource.current = source;
@@ -391,6 +393,9 @@ export function BrowseScreen({ categoryId }: { categoryId: string }) {
         onBack={isRoot ? undefined : nav.pop}
         right={
           <>
+            <IconBtn label={t('chat.title')} onClick={() => nav.push({ name: 'chat' })}>
+              <IconSparkle />
+            </IconBtn>
             <IconBtn label={t('common.refresh')} onClick={bump}>
               <IconRefresh />
             </IconBtn>
