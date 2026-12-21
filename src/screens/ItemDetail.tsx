@@ -8,10 +8,11 @@ import { useNav, useToast, useDataVersion } from '../store';
 import { CategoryPicker } from '../CategoryPicker';
 import {
   TopBar, IconBtn, IconDots, IconEdit, IconTrash, IconMove, IconBox, IconPin, IconUser, IconClock,
-  Sheet, SheetBtn, Confirm, IconImage,
+  Sheet, SheetBtn, Confirm, IconImage, IconQr, IconClose,
 } from '../ui';
 import { makeShareCard } from '../sharecard';
 import { shareBlobFile } from '../sharefile';
+import { qrPngDataUrl, itemQrText } from '../qr';
 
 export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: boolean }) {
   const nav = useNav();
@@ -25,6 +26,9 @@ export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: 
   const [menu, setMenu] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [delConfirm, setDelConfirm] = useState(false);
+  const [qrOpen, setQrOpen] = useState(false);
+  const [qrUrl, setQrUrl] = useState('');
+  const [viewerIdx, setViewerIdx] = useState<number | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const locale = i18n.language === 'zh' ? 'zh-CN' : 'en-US';
 
@@ -96,7 +100,7 @@ export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: 
           <div ref={scroller} onScroll={onScroll}
             className="flex overflow-x-auto snap-x snap-mandatory scroll-smooth" style={{ scrollbarWidth: 'none' }}>
             {imgUrls.map((u, i) => (
-              <img key={i} src={u}
+              <img key={i} src={u} onClick={() => setViewerIdx(i)}
                 {...(i === 0
                   ? ({ fetchpriority: 'high' } as any)
                   : ({ fetchpriority: 'low', loading: 'lazy', decoding: 'async' } as any))}
@@ -223,9 +227,33 @@ export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: 
               toast(t('shareCard.done'));
             } catch { toast(t('settings.exportFailed', { msg: 'share' })); }
           }} />
+        <SheetBtn icon={<IconQr />} label={t('detail.qrLabel')} sub={t('detail.qrDesc')}
+          onClick={async () => {
+            setMenu(false);
+            setQrUrl(await qrPngDataUrl(itemQrText(item.id)));
+            setQrOpen(true);
+          }} />
         <SheetBtn danger icon={<IconTrash />} label={t('detail.deleteItem')}
           onClick={() => { setMenu(false); setDelConfirm(true); }} />
       </Sheet>
+
+      {/* 物品二维码：扫一扫直达详情（wugui://i/<id>） */}
+      <Sheet open={qrOpen} onClose={() => setQrOpen(false)} title={t('detail.qrLabel')}>
+        {qrUrl && <img src={qrUrl} className="w-48 h-48 mx-auto rounded-xl" />}
+        <p className="text-xs text-gray-400 text-center mt-2 mb-3">{t('detail.qrDesc')}</p>
+        <button onClick={async () => {
+            const blob = await (await fetch(qrUrl)).blob();
+            await shareBlobFile(blob, `${item.name}-qr.png`).catch(() => {});
+          }}
+          className="w-full py-3 rounded-xl bg-brand-600 text-white text-[15px] font-medium active:bg-brand-700">
+          {t('browse.shareQr')}
+        </button>
+      </Sheet>
+
+      {/* 大图查看器：双击/双指缩放 */}
+      {viewerIdx !== null && (
+        <ZoomViewer urls={imgUrls} index={viewerIdx} onClose={() => setViewerIdx(null)} />
+      )}
 
       <CategoryPicker open={moveOpen} onClose={() => setMoveOpen(false)} title={t('picker.moveTo')}
         onPick={async (id) => {
@@ -256,4 +284,78 @@ export function ItemDetailScreen({ itemId, active }: { itemId: string; active?: 
 
 function pathTextJoin(path: Category[]) {
   return path.map((c) => c.name).join(' / ');
+}
+
+/**
+ * 大图查看器：双指捏合缩放（1~6x）+ 放大后单指平移 + 双击 1↔2.5x 切换。
+ * Pointer Events 实现——WebView 禁了浏览器捏合缩放（viewport user-scalable=no），需自处理。
+ */
+function ZoomViewer({ urls, index, onClose }: { urls: string[]; index: number; onClose: () => void }) {
+  const [i, setI] = useState(index);
+  const [tf, setTf] = useState({ s: 1, x: 0, y: 0 });
+  const pts = useRef(new Map<number, { x: number; y: number }>());
+  const pinch = useRef({ d0: 0, s0: 1 });
+  const lastTap = useRef(0);
+
+  const go = (n: number) => { setI(n); setTf({ s: 1, x: 0, y: 0 }); };
+  const dist = () => {
+    const [a, b] = [...pts.current.values()];
+    return Math.hypot(a.x - b.x, a.y - b.y);
+  };
+
+  const onDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    e.currentTarget.setPointerCapture(e.pointerId);
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 2) {
+      pinch.current = { d0: dist(), s0: tf.s };
+    }
+  };
+  const onMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const prev = pts.current.get(e.pointerId);
+    if (!prev) return;
+    pts.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (pts.current.size === 2) {
+      const s = Math.min(6, Math.max(1, (dist() / pinch.current.d0) * pinch.current.s0));
+      setTf((t) => ({ ...t, s }));
+    } else if (tf.s > 1) {
+      setTf((t) => ({ ...t, x: t.x + e.clientX - prev.x, y: t.y + e.clientY - prev.y }));
+    }
+  };
+  const onUp = (e: React.PointerEvent<HTMLDivElement>) => {
+    const wasPinch = pts.current.size >= 2;
+    pts.current.delete(e.pointerId);
+    if (wasPinch || pts.current.size > 0) return;
+    const now = Date.now();
+    if (now - lastTap.current < 280) {
+      setTf((t) => (t.s > 1 ? { s: 1, x: 0, y: 0 } : { s: 2.5, x: 0, y: 0 }));
+      lastTap.current = 0;
+    } else {
+      lastTap.current = now;
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-[100] bg-black flex items-center justify-center touch-none select-none"
+      onPointerDown={onDown} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}
+      onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <img src={urls[i]} draggable={false}
+        style={{ transform: `translate(${tf.x}px, ${tf.y}px) scale(${tf.s})` }}
+        className="max-w-full max-h-full object-contain transition-transform duration-75" />
+      <button onClick={onClose} aria-label="close"
+        className="absolute top-[calc(0.75rem+env(safe-area-inset-top))] right-4 w-9 h-9 rounded-full bg-white/15 text-white flex items-center justify-center">
+        <IconClose className="w-5 h-5" />
+      </button>
+      {urls.length > 1 && (
+        <>
+          <button onClick={() => go((i - 1 + urls.length) % urls.length)} aria-label="prev"
+            className="absolute left-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 text-white text-xl">‹</button>
+          <button onClick={() => go((i + 1) % urls.length)} aria-label="next"
+            className="absolute right-3 top-1/2 -translate-y-1/2 w-10 h-10 rounded-full bg-white/15 text-white text-xl">›</button>
+          <span className="absolute bottom-[calc(1rem+env(safe-area-inset-bottom))] left-1/2 -translate-x-1/2 px-3 py-1 rounded-full bg-white/15 text-white text-xs">
+            {i + 1}/{urls.length}
+          </span>
+        </>
+      )}
+    </div>
+  );
 }

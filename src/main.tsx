@@ -6,9 +6,19 @@ import App from './App';
 import './i18n';
 import { initTheme } from './theme';
 import { hydrateSettings } from './settings';
+import { log } from './db';
 import './index.css';
 
 initTheme();
+
+// 全局异常进日志表（离线 App 唯一排障通道）：设置 → 操作记录 可查看
+window.addEventListener('error', (e) => {
+  void log('error', `${e.message} @${e.filename.split('/').pop()}:${e.lineno}`.slice(0, 300));
+});
+window.addEventListener('unhandledrejection', (e) => {
+  const r: any = e.reason;
+  void log('error', `unhandled: ${r?.message ?? String(r)}`.slice(0, 300));
+});
 
 if (Capacitor.isNativePlatform()) {
   // 状态栏样式/背景色由 theme.ts 随主题统一设置

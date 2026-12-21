@@ -3,15 +3,28 @@ import jsQR from 'jsqr';
 
 /** 目录二维码内容格式 */
 export const QR_PREFIX = 'wugui://c/';
+/** 物品二维码内容格式 */
+export const QR_ITEM_PREFIX = 'wugui://i/';
 
 export function categoryQrText(categoryId: string): string {
   return QR_PREFIX + categoryId;
 }
 
-/** 解析扫码内容 → 目录 id；非本应用码返回 null */
-export function parseQrText(text: string): string | null {
+export function itemQrText(itemId: string): string {
+  return QR_ITEM_PREFIX + itemId;
+}
+
+/** 解析扫码内容；非本应用码返回 null */
+export function parseQrText(text: string): { kind: 'cat' | 'item'; id: string } | null {
   const t = text.trim();
-  if (t.startsWith(QR_PREFIX)) return t.slice(QR_PREFIX.length) || null;
+  if (t.startsWith(QR_PREFIX)) {
+    const id = t.slice(QR_PREFIX.length);
+    return id ? { kind: 'cat', id } : null;
+  }
+  if (t.startsWith(QR_ITEM_PREFIX)) {
+    const id = t.slice(QR_ITEM_PREFIX.length);
+    return id ? { kind: 'item', id } : null;
+  }
   return null;
 }
 

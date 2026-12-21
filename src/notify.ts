@@ -92,6 +92,8 @@ export async function scheduleExpiry(item: Item): Promise<void> {
         return {
           id,
           title: i18n.t('notify.expiryTitle'),
+          // 点击通知 → 直达该物品详情（store.tsx 监听 actionPerformed 读 extra.itemId）
+          extra: { itemId: item.id },
           body:
             d === 0 ? i18n.t('notify.expiryBodyToday', { name: item.name })
             : d === 1 ? i18n.t('notify.expiryBodyTomorrow', { name: item.name })

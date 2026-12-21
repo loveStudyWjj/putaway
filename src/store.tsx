@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { App as CapApp } from '@capacitor/app';
 import { Capacitor } from '@capacitor/core';
+import { LocalNotifications } from '@capacitor/local-notifications';
 import { viewNav } from './viewnav';
 import { pushWidgetStats } from './widget';
 
@@ -107,17 +108,30 @@ export function Providers({ children }: { children: React.ReactNode }) {
     };
   }, []);
 
-  // wugui:// 深链：扫码跳转/桌面快捷方式（c/<id> 目录、search、add）
+  // wugui:// 深链：扫码跳转/桌面快捷方式（c/<id> 目录、i/<id> 物品、search、add）
   useEffect(() => {
     const open = (url?: string) => {
       if (!url || !url.startsWith('wugui://')) return;
       const target = url.slice('wugui://'.length).replace(/^\/+|\/+$/g, '');
       if (target.startsWith('c/')) push({ name: 'browse', categoryId: decodeURIComponent(target.slice(2)) });
+      else if (target.startsWith('i/')) push({ name: 'item', itemId: decodeURIComponent(target.slice(2)) });
       else if (target === 'search') push({ name: 'search' });
       else if (target === 'add') push({ name: 'itemForm' });
+      else if (target === 'qrscan') push({ name: 'qrscan' });
     };
     const h = CapApp.addListener('appUrlOpen', ({ url }) => open(url));
     void CapApp.getLaunchUrl().then((r) => open(r?.url));
+    return () => { h.then((l) => l.remove()); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // 点击到期提醒通知 → 直达该物品详情
+  useEffect(() => {
+    if (!Capacitor.isNativePlatform()) return;
+    const h = LocalNotifications.addListener('localNotificationActionPerformed', (a) => {
+      const itemId = a.notification.extra?.itemId;
+      if (typeof itemId === 'string' && itemId) push({ name: 'item', itemId });
+    });
     return () => { h.then((l) => l.remove()); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);

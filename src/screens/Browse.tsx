@@ -20,7 +20,7 @@ import { setHeroEl } from '../viewnav';
 import { haptic } from '../haptics';
 import {
   TopBar, IconBtn, IconPlus, IconDots, IconFolder, IconBox, IconCamera, IconQr, IconCheck, IconRefresh,
-  Sheet, SheetBtn, Confirm, Empty, BottomNav, IconEdit, IconTrash, IconMove, IconImage, IconClose, IconUser, IconSparkle, inputCls,
+  Sheet, SheetBtn, Confirm, Empty, BottomNav, IconEdit, IconTrash, IconMove, IconImage, IconClose, IconUser, IconSparkle, IconClock, inputCls,
 } from '../ui';
 import { CategoryPicker } from '../CategoryPicker';
 
@@ -54,11 +54,24 @@ export function BrowseScreen({ categoryId, active }: { categoryId: string; activ
   // 二维码标签
   const [qrSheet, setQrSheet] = useState(false);
   const [qrUrl, setQrUrl] = useState('');
+  // 备份提醒横幅：>30 天未导出（或从未导出且有数据），忽略后 7 天内不再提示
+  const [backupTip, setBackupTip] = useState<number | 'never' | null>(null);
   const longPress = useRef<ReturnType<typeof setTimeout>>();
 
   const isRoot = !categoryId;
   const current = path[path.length - 1];
   const locale = i18n.language === 'zh' ? 'zh-CN' : 'en-US';
+
+  useEffect(() => {
+    if (!isRoot || active === false || loading) { setBackupTip(null); return; }
+    const DAY = 864e5;
+    const last = +(localStorage.getItem('wugui.lastExport') ?? 0);
+    const dismissedAt = +(localStorage.getItem('wugui.backupDismiss') ?? 0);
+    if (Date.now() - dismissedAt < 7 * DAY) { setBackupTip(null); return; }
+    if (!last) { setBackupTip(items.length || cats.length || recent.length ? 'never' : null); return; }
+    const days = Math.floor((Date.now() - last) / DAY);
+    setBackupTip(days >= 30 ? days : null);
+  }, [isRoot, active, loading, v]);
 
   useEffect(() => {
     if (active === false) return; // keep-alive 隐藏页不查库：数据变更只刷栈顶，本页重新可见时再拉
@@ -427,6 +440,24 @@ export function BrowseScreen({ categoryId, active }: { categoryId: string; activ
               <span className={i === path.length - 1 ? 'text-gray-600 dark:text-gray-300 font-medium' : ''}>{c.name}</span>
             </span>
           ))}
+        </div>
+      )}
+
+      {/* 备份提醒（仅根目录）：数据全在本机，久未导出时提示 */}
+      {isRoot && backupTip && (
+        <div className="mx-4 mt-3 flex items-center gap-2.5 px-3.5 py-3 rounded-2xl bg-amber-50 dark:bg-amber-500/10 text-amber-700 dark:text-amber-400 text-[13px]">
+          <IconClock className="w-4 h-4 shrink-0" />
+          <span className="flex-1 min-w-0">
+            {backupTip === 'never' ? t('browse.backupNever') : t('browse.backupDaysAgo', { days: backupTip })}
+          </span>
+          <button onClick={() => nav.push({ name: 'settings' })}
+            className="shrink-0 font-medium text-amber-800 dark:text-amber-300 underline underline-offset-2">
+            {t('browse.goBackup')}
+          </button>
+          <button onClick={() => { localStorage.setItem('wugui.backupDismiss', String(Date.now())); setBackupTip(null); }}
+            aria-label={t('common.close')} className="shrink-0 text-amber-400 p-0.5">
+            <IconClose className="w-4 h-4" />
+          </button>
         </div>
       )}
 

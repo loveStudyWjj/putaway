@@ -8,6 +8,7 @@ export default {
     undo: 'Undo', move: 'Move', done: 'Done', selected_one: '{{count}} selected', selected_other: '{{count}} selected',
     retry: 'Retry',
     refresh: 'Refresh', refreshed: 'Refreshed',
+    dismiss: 'Dismiss',
   },
   browse: {
     newCategory: 'New folder', catOptions: 'Folder options',
@@ -37,6 +38,9 @@ export default {
     scanQr: 'Scan', qrLabel: 'QR label', qrLabelDesc: 'Print it on the box — scanning opens this folder',
     shareQr: 'Share / save image',
     lentBadge: 'Lent', expired: 'Expired', expirySoon: 'Expiring',
+    backupNever: 'No backup yet — data lives only on this device',
+    backupDaysAgo: 'Last backup was {{days}} days ago — export a fresh copy',
+    goBackup: 'Back up',
   },
   picker: {
     title: 'Choose location', root: 'Root', empty: 'No folders yet',
@@ -70,6 +74,7 @@ export default {
     itemNotFound: 'Item not found', moved: 'Moved', deleted: 'Deleted',
     lentTo: 'Lent to {{name}}', lentAt: ' (lent {{time}})', returned: 'Returned',
     expiredDays: 'Expired {{days}} days ago', expiryInDays: 'Expires in {{days}} days', expiryToday: 'Expires today',
+    qrLabel: 'Item QR code', qrDesc: 'Print it on the item — scanning opens this detail page',
   },
   search: {
     title: 'Search', placeholder: 'Search name, attributes, tags…',
@@ -90,7 +95,7 @@ export default {
     modelsEmpty: 'No models returned', modelsFail: 'Fetch failed: {{msg}}', needBaseUrl: 'Enter the base URL first',
     test: 'Test connection', testing: 'Testing…', testOk: 'Connected — model works', testFail: 'Connection failed: {{msg}}',
 
-    aiNote: 'The network is only used for photo recognition; everything else works offline. The model must support image input (vision).',
+    aiNote: 'Only photo recognition, the AI assistant and barcode lookup use the network; everything else works offline. The model must support image input (vision).',
     aiHttpHint: 'Plain http:// address: use only on a trusted LAN — your API key could be sniffed on public networks.',
     language: 'Language 语言',
     backup: 'Backup', export: 'Export', import: 'Import',
@@ -101,7 +106,7 @@ export default {
     importFailed: 'Import failed: {{msg}}',
     importTitle: 'Import backup?', importDesc: 'This will overwrite all current folders and items. Continue?', importOk: 'Import',
     clearTitle: 'Erase all data?', clearDesc: 'All folders, items and photos will be permanently deleted. Export a backup first.', clearOk: 'Erase all',
-    cleared: 'Cleared', footer: 'WuGui v1.5.2 · Data stays on this device',
+    cleared: 'Cleared', footer: 'WuGui v1.6 · Data stays on this device',
     backupFileName: 'wugui-backup',
     theme: 'Appearance', themeSystem: 'System', themeLight: 'Light', themeDark: 'Dark',
     notifyTitle: 'Expiry reminders', notifyTime: 'Reminder time', notifyDays: 'Remind in advance',
@@ -140,6 +145,7 @@ export default {
     title: 'Activity log', empty: 'No activity yet',
     act_save_item: 'Saved item', act_delete_item: 'Deleted item', act_delete_items: 'Bulk deleted',
     act_delete_cat: 'Deleted folder', act_restore: 'Restored', act_move_items: 'Moved items',
+    act_error: 'App error',
   },
   batchAdd: {
     title: 'Batch recognize', progress: 'Recognizing {{i}}/{{n}}', progressDone: 'All {{n}} recognized',

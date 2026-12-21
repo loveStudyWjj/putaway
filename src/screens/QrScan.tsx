@@ -73,19 +73,29 @@ export function QrScanScreen() {
   const handleText = async (text: string) => {
     if (doneRef.current) return;
     doneRef.current = true;
-    const catId = parseQrText(text);
-    if (!catId) {
+    const r = parseQrText(text);
+    if (!r) {
       toast(t('scan.notFound'));
       setTimeout(() => { doneRef.current = false; }, 1500);
       return;
     }
-    const cat = await db.categories.get(catId);
+    if (r.kind === 'item') {
+      const it = await db.items.get(r.id);
+      if (!it) {
+        toast(t('scan.catMissing'));
+        setTimeout(() => { doneRef.current = false; }, 1500);
+        return;
+      }
+      nav.replace({ name: 'item', itemId: r.id });
+      return;
+    }
+    const cat = await db.categories.get(r.id);
     if (!cat) {
       toast(t('scan.catMissing'));
       setTimeout(() => { doneRef.current = false; }, 1500);
       return;
     }
-    nav.replace({ name: 'browse', categoryId: catId });
+    nav.replace({ name: 'browse', categoryId: r.id });
   };
 
   const handleBarcode = async (code: string) => {

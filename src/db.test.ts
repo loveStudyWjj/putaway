@@ -25,7 +25,7 @@ function makeItem(name: string, categoryId = '', extra: Partial<Item> = {}): Ite
 async function clear() {
   await Promise.all([
     db.categories.clear(), db.items.clear(), db.images.clear(),
-    db.trash.clear(), db.logs.clear(),
+    db.trash.clear(), db.logs.clear(), db.chats.clear(),
   ]);
   invalidateItemsCache();
 }
@@ -176,6 +176,19 @@ describe('备份', () => {
     expect(await img.blob.text()).toBe('hello-img');
     expect(await img.thumb!.text()).toBe('thumb');
     expect(pathTextFromMap(await categoryMap(), back.categoryId)).toBe('导出/测试');
+  });
+
+  it('导出→导入保留聊天会话', async () => {
+    await db.chats.put({ id: 'ch1', title: '旧会话', createdAt: 1, updatedAt: 1, msgs: [{ role: 'user', content: 'hi' }] } as any);
+    const json = await exportData();
+    await db.chats.clear();
+    await importData(json);
+    expect((await db.chats.get('ch1'))!.title).toBe('旧会话');
+    // 旧备份（无 chats 字段）导入时会清空现有会话
+    const v1 = JSON.stringify({ version: 2, categories: [], items: [], images: [] });
+    await db.chats.put({ id: 'ch2', title: 'x', createdAt: 2, updatedAt: 2, msgs: [] } as any);
+    await importData(v1);
+    expect(await db.chats.count()).toBe(0);
   });
 
   it('兼容 v1 备份（imageId 单图）', async () => {

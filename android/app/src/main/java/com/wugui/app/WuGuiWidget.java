@@ -17,6 +17,7 @@ public class WuGuiWidget extends AppWidgetProvider {
         String stats = p.getString("widget_stats", ctx.getString(R.string.widget_empty));
         v.setTextViewText(R.id.widget_stats, stats);
         Intent i = new Intent(ctx, MainActivity.class);
+        i.setData(android.net.Uri.parse("wugui://search")); // 点进小部件直达搜索
         PendingIntent pi = PendingIntent.getActivity(ctx, 0, i,
             PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
         v.setOnClickPendingIntent(R.id.widget_root, pi);

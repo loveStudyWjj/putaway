@@ -179,7 +179,7 @@ function digest(it: Item, map: Map<string, Category>) {
   };
 }
 
-async function execTool(name: string, args: any, ctx: Ctx): Promise<any> {
+export async function execTool(name: string, args: any, ctx: Ctx): Promise<any> {
   switch (name) {
     case 'search_items': {
       const found = await searchItems(String(args?.query ?? ''));
@@ -323,7 +323,52 @@ async function buildSysPrompt(): Promise<string> {
 
 // ---------- HTTP ----------
 
-async function callChat(s: AiSettings, messages: ChatMsg[], useTools: boolean): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
+/** 解析 SSE 流：content 增量回调（传累计全文）；tool_calls delta 按 index 静默拼回 */
+async function readSse(res: Response, onDelta: (full: string) => void): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
+  const reader = res.body!.getReader();
+  const dec = new TextDecoder();
+  let buf = '';
+  let content = '';
+  const calls: ToolCall[] = [];
+  let done = false;
+  while (!done) {
+    const { value, done: eof } = await reader.read();
+    if (eof) break;
+    buf += dec.decode(value, { stream: true });
+    let idx: number;
+    while ((idx = buf.indexOf('\n\n')) >= 0) {
+      const block = buf.slice(0, idx);
+      buf = buf.slice(idx + 2);
+      for (const line of block.split('\n')) {
+        if (!line.startsWith('data:')) continue;
+        const data = line.slice(5).trim();
+        if (data === '[DONE]') { done = true; break; }
+        let j: any;
+        try { j = JSON.parse(data); } catch { continue; }
+        const delta = j?.choices?.[0]?.delta;
+        if (delta?.content) {
+          content += delta.content;
+          onDelta(content);
+        }
+        for (const tc of delta?.tool_calls ?? []) {
+          const i = tc.index ?? calls.length;
+          calls[i] ??= { id: '', type: 'function', function: { name: '', arguments: '' } };
+          if (tc.id) calls[i].id += tc.id;
+          if (tc.function?.name) calls[i].function.name += tc.function.name;
+          if (tc.function?.arguments) calls[i].function.arguments += tc.function.arguments;
+        }
+      }
+    }
+  }
+  return { content: content || null, tool_calls: calls.length ? calls : undefined };
+}
+
+async function callChat(
+  s: AiSettings,
+  messages: ChatMsg[],
+  useTools: boolean,
+  onDelta?: (full: string) => void
+): Promise<{ content: string | null; tool_calls?: ToolCall[] }> {
   const url = s.baseUrl.replace(/\/+$/, '') + '/chat/completions';
   const ctrl = new AbortController();
   const timer = setTimeout(() => ctrl.abort(), 60000);
@@ -342,6 +387,7 @@ async function callChat(s: AiSettings, messages: ChatMsg[], useTools: boolean): 
         max_tokens: 2048,
         chat_template_kwargs: { enable_thinking: false },
         messages,
+        stream: !!onDelta,
         ...(useTools ? { tools: TOOLS, tool_choice: 'auto' } : {}),
       }),
     });
@@ -350,8 +396,8 @@ async function callChat(s: AiSettings, messages: ChatMsg[], useTools: boolean): 
   } finally {
     clearTimeout(timer);
   }
-  const body = await res.text();
   if (!res.ok) {
+    const body = await res.text();
     let msg = `HTTP ${res.status}`;
     try {
       msg = JSON.parse(body)?.error?.message ?? msg;
@@ -362,6 +408,11 @@ async function callChat(s: AiSettings, messages: ChatMsg[], useTools: boolean): 
     err.status = res.status;
     throw err;
   }
+  // 网关不支持 SSE 时回普通 JSON；支持则边收边渲染
+  if (onDelta && res.body && (res.headers.get('content-type') ?? '').includes('text/event-stream')) {
+    return readSse(res, onDelta);
+  }
+  const body = await res.text();
   const msg = JSON.parse(body)?.choices?.[0]?.message;
   if (!msg) throw new Error(i18n.t('ai.badFormat'));
   return msg;
@@ -374,6 +425,7 @@ export async function runChatTurn(
   s: AiSettings,
   hooks: {
     onTool?: (e: ToolEvent) => void;
+    onDelta?: (full: string) => void;
     confirm?: (title: string, desc: string) => Promise<boolean>;
   }
 ): Promise<{ reply: string; degraded: boolean }> {
@@ -396,7 +448,7 @@ export async function runChatTurn(
   for (let round = 0; round < MAX_ROUNDS; round++) {
     let msg;
     try {
-      msg = await callChat(s, msgs, useTools);
+      msg = await callChat(s, msgs, useTools, hooks.onDelta);
     } catch (e: any) {
       // 模型/网关不支持 tools（4xx）：降级纯对话重试一次，查询仍可靠注入的物品索引
       if (useTools && e?.status != null && e.status >= 400 && e.status < 500) {

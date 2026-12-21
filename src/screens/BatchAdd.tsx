@@ -1,13 +1,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { saveItem, uid } from '../db';
+import { db, saveItem, uid, ensureCategoryPath, pathText } from '../db';
 import type { AiResult, Item } from '../types';
 import { useNav, useToast, useDataVersion } from '../store';
 import { compressImage, makeThumb, blobToBase64, takePendingPhotos } from '../image';
 import { recognizeItem } from '../ai';
 import { loadSettings } from '../settings';
 import { scheduleExpiry } from '../notify';
-import { TopBar, Spinner, IconClose, IconCheck, inputCls } from '../ui';
+import { CategoryPicker } from '../CategoryPicker';
+import { TopBar, Spinner, IconClose, IconCheck, IconSparkle, IconPin, inputCls } from '../ui';
 
 interface BatchCard {
   key: number;
@@ -19,6 +20,9 @@ interface BatchCard {
   name: string;
   result?: AiResult;
   error?: string;
+  /** 用户手动指定的落位（覆盖 AI 建议） */
+  catId?: string;
+  catLabel?: string;
 }
 
 /** 并发数：压缩是 CPU 活、识别是网络活，2 路兼顾低端机与网关限流 */
@@ -32,9 +36,17 @@ export function BatchAddScreen({ categoryId }: { categoryId?: string }) {
 
   const [cards, setCards] = useState<BatchCard[]>([]);
   const [saving, setSaving] = useState(false);
+  const [pickForKey, setPickForKey] = useState<number | null>(null);
+  const [baseLabel, setBaseLabel] = useState('');
   const live = useRef(true);
   const started = useRef(false);
   const urls = useRef<string[]>([]);
+
+  // 入口目录名（卡片位置 chip 的兜底显示）
+  useEffect(() => {
+    void (categoryId ? pathText(categoryId) : Promise.resolve(t('picker.root'))).then(setBaseLabel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryId]);
 
   // 按稳定 key 更新（删除卡片后下标会变，不能用 i）
   const patch = (key: number, p: Partial<BatchCard>) => {
@@ -107,8 +119,10 @@ export function BatchAddScreen({ categoryId }: { categoryId?: string }) {
       let savedN = 0;
       for (const c of ready) {
         const r = c.result;
+        // 落位优先级：手动指定 > AI 建议路径（自动建目录）> 入口目录
+        const targetCat = c.catId ?? (r?.categoryPath ? await ensureCategoryPath(r.categoryPath) : categoryId ?? '');
         const item: Item = {
-          id: uid(), name: c.name.trim(), categoryId: categoryId ?? '',
+          id: uid(), name: c.name.trim(), categoryId: targetCat,
           description: r?.description ?? '', attributes: r?.attributes ?? {},
           quantity: r?.quantity ?? 1, tags: r?.tags ?? [],
           imageIds: [], createdAt: Date.now(), updatedAt: Date.now(),
@@ -153,6 +167,17 @@ export function BatchAddScreen({ categoryId }: { categoryId?: string }) {
             <div className="flex-1 min-w-0">
               <input className={inputCls} value={c.name} placeholder={t('form.name')}
                 onChange={(e) => patch(c.key, { name: e.target.value })} />
+              <button onClick={() => setPickForKey(c.key)}
+                className={`mt-1.5 flex items-center gap-1 max-w-full px-2 py-0.5 rounded-full text-[11px] active:opacity-60 ${
+                  c.catId
+                    ? 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                    : c.result?.categoryPath
+                      ? 'bg-brand-50 dark:bg-brand-500/15 text-brand-600 dark:text-brand-500'
+                      : 'bg-gray-100 dark:bg-gray-800 text-gray-500 dark:text-gray-400'
+                }`}>
+                {c.catId ? <IconPin className="w-3 h-3 shrink-0" /> : c.result?.categoryPath ? <IconSparkle className="w-3 h-3 shrink-0" /> : <IconPin className="w-3 h-3 shrink-0" />}
+                <span className="truncate">{c.catLabel ?? c.result?.categoryPath ?? baseLabel}</span>
+              </button>
               {c.status === 'fail' && (
                 <p className="text-xs text-red-500 mt-1 truncate">{c.error ?? t('batchAdd.failed')}</p>
               )}
@@ -182,6 +207,13 @@ export function BatchAddScreen({ categoryId }: { categoryId?: string }) {
           {saving ? t('common.saving') : t('batchAdd.saveAll', { count: savable })}
         </button>
       </div>
+
+      <CategoryPicker open={pickForKey !== null} onClose={() => setPickForKey(null)}
+        onPick={async (id) => {
+          const key = pickForKey;
+          setPickForKey(null);
+          patch(key ?? -1, { catId: id, catLabel: id ? await pathText(id) : t('picker.root') });
+        }} />
     </div>
   );
 }

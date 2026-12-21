@@ -162,6 +162,14 @@ export function ChatScreen() {
     try {
       const { reply, degraded } = await runChatTurn(history.current, s, {
         confirm,
+        // SSE 增量：'stream' 占位气泡边收边更新，回合结束换成正式消息
+        onDelta: (full) =>
+          setMsgs((m) => {
+            const i = m.findIndex((x) => x.id === 'stream');
+            const msg = { id: 'stream', kind: 'assistant' as const, text: full };
+            if (i >= 0) { const n = [...m]; n[i] = msg; return n; }
+            return [...m, msg];
+          }),
         onTool: (e) =>
           setMsgs((m) => {
             const i = m.findIndex((x) => x.kind === 'tool' && x.id === e.id);
@@ -188,14 +196,14 @@ export function ChatScreen() {
           }),
       });
       setMsgs((m) => [
-        ...m,
+        ...m.filter((x) => x.id !== 'stream'),
         ...(degraded ? [{ id: uid(), kind: 'sys' as const, text: t('chat.degraded') }] : []),
         { id: uid(), kind: 'assistant', text: reply },
       ]);
       bump(); // 本轮可能改过数据，通知其他页面刷新
       void persist();
     } catch (e: any) {
-      setMsgs((m) => [...m, { id: uid(), kind: 'assistant', text: e?.message ?? String(e), err: true }]);
+      setMsgs((m) => [...m.filter((x) => x.id !== 'stream'), { id: uid(), kind: 'assistant', text: e?.message ?? String(e), err: true }]);
     } finally {
       setBusy(false);
     }

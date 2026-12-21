@@ -8,6 +8,7 @@ export default {
     undo: '撤销', move: '移动', done: '完成', selected: '已选 {{count}} 项',
     retry: '重试',
     refresh: '刷新', refreshed: '已刷新',
+    dismiss: '忽略',
   },
   browse: {
     newCategory: '新建目录', catOptions: '目录选项',
@@ -34,6 +35,9 @@ export default {
     scanQr: '扫码', qrLabel: '二维码标签', qrLabelDesc: '打印贴在箱子/柜子上，扫码直达此目录',
     shareQr: '分享/保存图片',
     lentBadge: '借出', expired: '已过期', expirySoon: '临期',
+    backupNever: '还没有备份过，数据只存在本机',
+    backupDaysAgo: '上次备份在 {{days}} 天前，记得再导一份',
+    goBackup: '去备份',
   },
   picker: {
     title: '选择位置', root: '根目录', empty: '还没有目录',
@@ -67,6 +71,7 @@ export default {
     itemNotFound: '物品不存在', moved: '已移动', deleted: '已删除',
     lentTo: '借给 {{name}}', lentAt: '（{{time}} 借出）', returned: '已归还',
     expiredDays: '已过期 {{days}} 天', expiryInDays: '{{days}} 天后到期', expiryToday: '今天到期',
+    qrLabel: '物品二维码', qrDesc: '打印贴在物品上，扫一扫直达详情',
   },
   search: {
     title: '搜索', placeholder: '搜名称、拼音、属性、标签…',
@@ -87,7 +92,7 @@ export default {
     modelsEmpty: '未获取到模型', modelsFail: '获取失败：{{msg}}', needBaseUrl: '请先填写接口地址',
     test: '测试连接', testing: '测试中…', testOk: '连接成功，模型可用', testFail: '连接失败：{{msg}}',
 
-    aiNote: '仅「拍照识别」时联网调用接口，其余功能完全离线。模型需支持图片输入（视觉能力）。',
+    aiNote: '仅「拍照识别」「AI 助手」「扫码查商品」联网，其余功能完全离线。模型需支持图片输入（视觉能力）。',
     aiHttpHint: '当前是 http 明文地址：仅建议可信局域网使用，公共网络下 API Key 可能被窃取。',
     language: '语言 Language',
     backup: '数据备份', export: '导出备份', import: '导入备份',
@@ -98,7 +103,7 @@ export default {
     importFailed: '导入失败：{{msg}}',
     importTitle: '导入备份？', importDesc: '将覆盖当前所有目录和物品，确定继续吗？', importOk: '导入',
     clearTitle: '清空全部数据？', clearDesc: '所有目录、物品、照片都会被删除，不可恢复。建议先导出备份。', clearOk: '全部删除',
-    cleared: '已清空', footer: '物归处 v1.5.2 · 数据保存在本机',
+    cleared: '已清空', footer: '物归处 v1.6 · 数据保存在本机',
     backupFileName: '物归处备份',
     theme: '外观', themeSystem: '跟随系统', themeLight: '浅色', themeDark: '深色',
     notifyTitle: '到期提醒', notifyTime: '提醒时间', notifyDays: '提前提醒',
@@ -137,6 +142,7 @@ export default {
     title: '操作记录', empty: '暂无记录',
     act_save_item: '保存物品', act_delete_item: '删除物品', act_delete_items: '批量删除',
     act_delete_cat: '删除目录', act_restore: '恢复删除', act_move_items: '移动物品',
+    act_error: '应用错误',
   },
   batchAdd: {
     title: '批量识别', progress: '识别中 {{i}}/{{n}}', progressDone: '共 {{n}} 张，识别完成',

@@ -124,6 +124,7 @@ export function SettingsScreen() {
       const json = await exportData(setProgress);
       const fileName = `${t('settings.backupFileName')}-${new Date().toISOString().slice(0, 10)}.json`;
       await shareOrDownload(json, fileName, 'application/json', t('settings.exported'));
+      localStorage.setItem('wugui.lastExport', String(Date.now())); // 首页备份提醒以此为准
     } catch (e: any) {
       toast(t('settings.exportFailed', { msg: e?.message ?? e }));
     } finally {

@@ -13,6 +13,7 @@ import { ChatScreen } from './screens/Chat';
 import { TrashScreen } from './screens/Trash';
 import { LogsScreen } from './screens/Logs';
 import { Onboarding } from './screens/Onboarding';
+import { log } from './db';
 
 function ScreenView({ s, active }: { s: Screen; active: boolean }) {
   switch (s.name) {
@@ -58,6 +59,9 @@ class ErrorBoundary extends React.Component<{ children: React.ReactNode }, { err
   state = { err: undefined as Error | undefined };
   static getDerivedStateFromError(err: Error) {
     return { err };
+  }
+  componentDidCatch(err: Error) {
+    void log('error', `render: ${err.message}`.slice(0, 300));
   }
   render() {
     if (this.state.err) return <ErrorFallback onRestart={() => this.setState({ err: undefined })} />;
